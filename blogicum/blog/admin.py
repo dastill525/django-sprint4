@@ -1,79 +1,102 @@
 from django.contrib import admin
-from django.contrib.auth.models import Group
+from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.db.models import Count
 
-from .models import Category, Location, Post, User
+from .models import Category, Comment, Location, Post
+
+User = get_user_model()
+
+
+@admin.action(description='Опубликовать выбранные записи')
+def make_published(modeladmin, request, queryset):
+    queryset.update(is_published=True)
+
+
+@admin.action(description='Снять с публикации выбранные записи')
+def make_unpublished(modeladmin, request, queryset):
+    queryset.update(is_published=False)
+
 
 admin.site.unregister(User)
 
 
-# Можно лучше:
-# Можно рассказать студентам об админке пользователя, что
-# admin.ModelAdmin не подходит для модели User и нужно использовать
-# UserAdmin из django.contrib.auth.admin, можно импортировать его
-# как as BaseUserAdmin, тогда в ней будут возможности стандартной админки
-# пользователя + мы сможем её изменять и выводить свои поля к примеру
-# кол-во постов у пользователя.
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
-    list_display = ('id', 'username', 'email', 'first_name',
-                    'last_name', 'posts_count')
-    search_fields = ('username', 'email')
-    list_filter = ('username', 'email')
-    # Можно рассказать как указать другое поле для ссылки на объект,
-    # а не первое в list_display, а то и несколько полей, вдь это перечисление.
-    list_display_links = ('username', 'id')
-    fieldsets = (
-        (None, {'fields': ('username', 'email', 'password')}),
-        ('Личная информация', {'fields': ('first_name', 'last_name')})
+    list_display = (
+        'id',
+        'username',
+        'email',
+        'first_name',
+        'last_name',
+        'is_staff',
+        'is_active',
+        'posts_count',
     )
+    list_display_links = ('username', 'id')
+    search_fields = ('username', 'email')
+    list_filter = ('is_staff', 'is_active')
 
-    # Можно лучше:
-    # Для того чтобы изменить описание можно использовать декоратор
-    @admin.display(description='Постов у пользователя')
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        return queryset.annotate(_posts_count=Count('posts'))
+
+    @admin.display(description='Постов у пользователя',
+                   ordering='_posts_count')
     def posts_count(self, obj):
-        return obj.posts.count()
+        return obj._posts_count
 
 
-# Можно лучше:
-# Можно рассказать о декораторе для регистрации админок.
 @admin.register(Post)
 class PostAdmin(admin.ModelAdmin):
-    search_fields = ('text', )
-    list_display = ('id', 'title', 'author', 'text', 'category',
-                    'pub_date', 'location', 'is_published', 'created_at')
+    actions = (make_published, make_unpublished)
+    search_fields = ('title', 'text')
+    list_display = (
+        'id',
+        'title',
+        'author',
+        'category',
+        'location',
+        'pub_date',
+        'is_published',
+        'created_at',
+    )
     list_display_links = ('title',)
-    list_editable = ('category', 'is_published', 'location')
-    list_filter = ('created_at', )
+    list_editable = ('category', 'location', 'is_published')
+    list_filter = ('is_published', 'category', 'pub_date', 'created_at')
+    list_per_page = 20
     empty_value_display = '-пусто-'
 
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
-    search_fields = ('title', )
-    list_display = ('pk', 'title', 'description', 'slug',
-                    'is_published', 'created_at')
+    actions = (make_published, make_unpublished)
+    search_fields = ('title', 'slug')
+    list_display = (
+        'pk',
+        'title',
+        'slug',
+        'is_published',
+        'created_at',
+    )
     list_editable = ('slug', 'is_published')
-    list_filter = ('created_at', )
+    list_filter = ('is_published', 'created_at')
     empty_value_display = '-пусто-'
 
 
 @admin.register(Location)
 class LocationAdmin(admin.ModelAdmin):
-    search_fields = ('name', )
+    actions = (make_published, make_unpublished)
+    search_fields = ('name',)
     list_display = ('pk', 'name', 'is_published', 'created_at')
-    list_editable = ('is_published', )
-    list_filter = ('created_at', )
+    list_editable = ('is_published',)
+    list_filter = ('is_published', 'created_at')
     empty_value_display = '-пусто-'
 
 
-# Можно лучше:
-# Так же можно рассказать, как убрать раздел групп, из админки,
-# нужно импортировать её и выполнить следующий код:
-admin.site.unregister(Group)
-
-# Можно лучше:
-# Можно написать полноценные классы ModelAdmin.
-
-# Надо исправить:
-# Все (Category, Location, Post) модели должны быть зарегистрированы.
+@admin.register(Comment)
+class CommentAdmin(admin.ModelAdmin):
+    search_fields = ('text', 'author__username')
+    list_display = ('id', 'post', 'author', 'created_at')
+    list_filter = ('created_at',)
+    empty_value_display = '-пусто-'
